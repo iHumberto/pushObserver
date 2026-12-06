@@ -1,0 +1,71 @@
+# Cópia de .github/workflows/ci.yaml para o runner do Forgejo (HomeProd).
+# Só testes: release continua exclusivo do GitHub Actions. Com esta pasta
+# presente, o Forgejo ignora .github/workflows/, e o GitHub ignora esta.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test
+    runs-on: homeprod
+    strategy:
+      matrix:
+        go-version: ["1.24"]
+    steps:
+      - name: Checkout
+        uses: https://github.com/actions/checkout@v4
+
+      - name: Set up Go ${{ matrix.go-version }}
+        uses: https://github.com/actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+
+      - name: Lint
+        uses: https://github.com/golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          args: --timeout=3m
+
+      - name: Test
+        run: go test -v -race -coverprofile=coverage.out ./...
+
+      - name: Coverage
+        run: go tool cover -func=coverage.out
+
+  security:
+    name: Security Scan
+    runs-on: homeprod
+    steps:
+      - name: Checkout
+        uses: https://github.com/actions/checkout@v4
+
+      - name: Run Gosec
+        uses: https://github.com/securego/gosec@master
+        with:
+          args: ./...
+
+  build:
+    name: Build (${{ matrix.goarch }})
+    runs-on: homeprod
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - name: Checkout
+        uses: https://github.com/actions/checkout@v4
+
+      - name: Set up Go
+        uses: https://github.com/actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Build
+        run: CGO_ENABLED=0 GOARCH=${{ matrix.goarch }} go build -ldflags="-s -w" -o push-observer-${{ matrix.goarch }} ./cmd/push-observer
+
+      - name: Verify binary
+        run: test -f push-observer-${{ matrix.goarch }} && file push-observer-${{ matrix.goarch }}
